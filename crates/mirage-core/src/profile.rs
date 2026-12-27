@@ -31,6 +31,9 @@ pub struct Profile {
     pub name: String,
     pub tls: TlsProfile,
     pub http2: Http2Profile,
+    /// HTTP/3 fingerprint; HTTP/3 is unavailable without it.
+    #[serde(default)]
+    pub http3: Option<Http3Profile>,
     pub headers: HeaderProfile,
     #[serde(default)]
     pub meta: ProfileMeta,
@@ -157,6 +160,45 @@ pub struct Http2Profile {
     /// Stream id of the first request (default 1).
     #[serde(default)]
     pub initial_stream_id: Option<u32>,
+}
+
+/// QUIC / HTTP/3 fingerprint. The QUIC ClientHello follows `tls`, except for the fields here.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Http3Profile {
+    /// SETTINGS frame, in order: [id, value].
+    pub settings: Vec<(u64, u64)>,
+    /// Integer transport parameters: [id, value].
+    pub transport_params: Vec<(u64, u64)>,
+    /// google_connection_options (0x3128) tag.
+    #[serde(default)]
+    pub google_connection_options: Option<String>,
+    /// Send version_information (0x11).
+    #[serde(default)]
+    pub version_information: bool,
+    /// Reserved transport parameter, setting and control stream frame.
+    #[serde(default)]
+    pub grease: bool,
+    /// Repeat the `priority` header in a PRIORITY_UPDATE frame.
+    #[serde(default)]
+    pub priority_update: bool,
+    /// Size of the UDP payloads sent.
+    pub udp_payload_size: usize,
+    pub pseudo_header_order: Vec<String>,
+    pub sigalgs: Vec<String>,
+    #[serde(default)]
+    pub alps: Vec<String>,
+}
+
+impl Http3Profile {
+    /// Value of an integer transport parameter (0 when absent).
+    pub fn param(&self, id: u64) -> u64 {
+        self.transport_params.iter().find(|(k, _)| *k == id).map_or(0, |(_, v)| *v)
+    }
+
+    /// Value of a setting (0 when absent).
+    pub fn setting(&self, id: u64) -> u64 {
+        self.settings.iter().find(|(k, _)| *k == id).map_or(0, |(_, v)| *v)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

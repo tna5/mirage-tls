@@ -71,6 +71,39 @@ window_update = 15663105
 pseudo_header_order = ["m", "a", "s", "p"]
 headers_priority = { weight = 256, depends_on = 0, exclusive = true }
 
+# QUIC / HTTP/3, from a Chrome 159 macOS capture (quic.browserleaks.com, 2026-12-27).
+[http3]
+settings = [[1, 65536], [6, 262144], [7, 100], [51, 1]]
+transport_params = [
+  [0x01, 30000],     # max_idle_timeout
+  [0x03, 1472],      # max_udp_payload_size
+  [0x04, 15728640],  # initial_max_data
+  [0x05, 6291456],   # initial_max_stream_data_bidi_local
+  [0x06, 6291456],   # initial_max_stream_data_bidi_remote
+  [0x07, 6291456],   # initial_max_stream_data_uni
+  [0x08, 100],       # initial_max_streams_bidi
+  [0x09, 103],       # initial_max_streams_uni
+  [0x20, 65536],     # max_datagram_frame_size
+]
+google_connection_options = "ORIG"
+version_information = true
+grease = true
+priority_update = true
+udp_payload_size = 1250
+pseudo_header_order = ["m", "a", "s", "p"]
+sigalgs = [
+  "ecdsa_secp256r1_sha256",
+  "rsa_pss_rsae_sha256",
+  "rsa_pkcs1_sha256",
+  "ecdsa_secp384r1_sha384",
+  "rsa_pss_rsae_sha384",
+  "rsa_pkcs1_sha384",
+  "rsa_pss_rsae_sha512",
+  "rsa_pkcs1_sha512",
+  "rsa_pkcs1_sha1",
+]
+alps = ["h3"]
+
 [headers]
 # Top-level navigation request.
 default = [

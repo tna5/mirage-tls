@@ -17,3 +17,6 @@ debug = "line-tables-only"
 # BoringSSL with the boring2 patches + our own (vendor/boring-sys2/patches/mirage.patch).
 [patch.crates-io]
 boring-sys2 = { path = "vendor/boring-sys2" }
+# quiche (HTTP/3) must use the same BoringSSL.
+boring = { path = "vendor/boring-shim" }
+boring-sys = { path = "vendor/boring-sys-shim" }

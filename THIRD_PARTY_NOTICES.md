@@ -14,7 +14,8 @@ required for redistribution in binary form.
 - License: MIT. The original license file is kept at
   `vendor/boring-sys2/LICENSE-MIT` and is reproduced below.
 - Modifications: the crate's build script (`vendor/boring-sys2/build/main.rs`)
-  was changed to also apply `patches/mirage.patch`; that patch file is new.
+  was changed to also apply `patches/mirage.patch` and to track changes of the
+  patches; that patch file is new.
 
 ```
 Copyright (c) 2014 Alex Crichton
@@ -361,9 +362,11 @@ list under CDLA-Permissive-2.0.
 | cookie_store | 0.21.1 | MIT OR Apache-2.0 |
 | crc32fast | 1.5.5 | MIT OR Apache-2.0 |
 | ctor | 1.0.14 | Apache-2.0 OR MIT |
+| debug_panic | 0.2.1 | MIT |
 | deranged | 0.5.9 | MIT OR Apache-2.0 |
 | displaydoc | 0.2.7 | MIT OR Apache-2.0 |
 | document-features | 0.2.12 | MIT OR Apache-2.0 |
+| enum_dispatch | 0.3.13 | MIT OR Apache-2.0 |
 | equivalent | 1.0.3 | Apache-2.0 OR MIT |
 | flate2 | 1.1.11 | MIT OR Apache-2.0 |
 | fluke-hpack | 0.3.1 | MIT |
@@ -394,9 +397,11 @@ list under CDLA-Permissive-2.0.
 | idna | 1.1.0 | MIT OR Apache-2.0 |
 | idna_adapter | 1.2.2 | Apache-2.0 OR MIT |
 | indexmap | 2.14.2 | Apache-2.0 OR MIT |
+| intrusive-collections | 0.10.3 | MIT OR Apache-2.0 |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
 | libc | 0.2.191 | MIT OR Apache-2.0 |
 | libloading | 0.9.1 | ISC |
+| libm | 0.2.16 | MIT |
 | link-section | 0.19.4 | Apache-2.0 OR MIT |
 | litemap | 0.8.3 | Unicode-3.0 |
 | litrs | 1.0.1 | MIT OR Apache-2.0 |
@@ -410,6 +415,7 @@ list under CDLA-Permissive-2.0.
 | napi-sys | 3.4.1 | MIT |
 | nohash-hasher | 0.2.0 | Apache-2.0 OR MIT |
 | num-conv | 0.2.2 | MIT OR Apache-2.0 |
+| octets | 0.3.7 | BSD-2-Clause |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 |
 | openssl-macros | 0.1.1 | MIT/Apache-2.0 |
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 |
@@ -420,6 +426,7 @@ list under CDLA-Permissive-2.0.
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
 | psl-types | 2.0.11 | MIT/Apache-2.0 |
 | publicsuffix | 2.3.0 | MIT/Apache-2.0 |
+| quiche | 0.30.2 | BSD-2-Clause |
 | quote | 1.0.47 | MIT OR Apache-2.0 |
 | r-efi | 5.3.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
 | rand | 0.9.5 | MIT OR Apache-2.0 |
@@ -466,7 +473,17 @@ list under CDLA-Permissive-2.0.
 | wasip2 | 1.0.4+wasi-0.2.12 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | webpki-root-certs | 1.0.12 | CDLA-Permissive-2.0 |
 | windows-link | 0.2.1 | MIT OR Apache-2.0 |
+| windows-sys | 0.59.0 | MIT OR Apache-2.0 |
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 |
+| windows-targets | 0.52.6 | MIT OR Apache-2.0 |
+| windows_aarch64_gnullvm | 0.52.6 | MIT OR Apache-2.0 |
+| windows_aarch64_msvc | 0.52.6 | MIT OR Apache-2.0 |
+| windows_i686_gnu | 0.52.6 | MIT OR Apache-2.0 |
+| windows_i686_gnullvm | 0.52.6 | MIT OR Apache-2.0 |
+| windows_i686_msvc | 0.52.6 | MIT OR Apache-2.0 |
+| windows_x86_64_gnu | 0.52.6 | MIT OR Apache-2.0 |
+| windows_x86_64_gnullvm | 0.52.6 | MIT OR Apache-2.0 |
+| windows_x86_64_msvc | 0.52.6 | MIT OR Apache-2.0 |
 | winnow | 0.7.15 | MIT |
 | wit-bindgen | 0.57.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT |
 | writeable | 0.6.4 | Unicode-3.0 |
@@ -483,6 +500,37 @@ list under CDLA-Permissive-2.0.
 | zstd | 0.13.5 | BSD-3-Clause |
 | zstd-safe | 7.4.1 | BSD-3-Clause |
 | zstd-sys | 2.1.3+zstd.1.5.7 | BSD-3-Clause AND BSD-2-Clause |
+
+`quiche` and `octets` (<https://github.com/cloudflare/quiche>, BSD-2-Clause):
+
+```
+Copyright (C) 2018-2019, Cloudflare, Inc.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in the
+      documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL <COPYRIGHT HOLDER> BE LIABLE FOR ANY
+DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+The certificates in `crates/mirage-core/certs/` are public intermediate CA certificates
+published by Google Trust Services and Let's Encrypt.
 
 ## 5. JavaScript
 

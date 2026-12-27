@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- HTTP/3 (`http3: true` or `'force'`) for the Chrome and Edge profiles, over
+  [quiche](https://github.com/cloudflare/quiche)'s QUIC transport. The QUIC ClientHello,
+  transport parameters, SETTINGS, control stream frames and header order match a Chrome 159
+  capture. Off by default.
+- `[http3]` section in profiles.
+- The Google Trust Services and Let's Encrypt intermediates that Chrome lists in
+  `trust_anchors` are bundled: servers may leave them out of their chain.
+
+### Fixed
+
+- TLS handshakes failed when a server acknowledged `trust_anchors` in its Certificate message.
+- No TLS 1.3 cipher suite was offered by profiles with `min_version = "1.3"`.
+- BoringSSL is rebuilt when a file of `vendor/boring-sys2/patches` changes.
+
 ## [0.1.2]
 
 ### Fixed

@@ -69,6 +69,8 @@ export interface SessionOptions {
   /** Keep a cookie jar (default true). */
   cookies?: boolean
   http1Only?: boolean
+  /** "off" (default) | "auto" | "force" */
+  http3?: string
   /** Send the browser's default headers (default true). */
   defaultHeaders?: boolean
   /** Headers added to every request: [[name, value], ...] */

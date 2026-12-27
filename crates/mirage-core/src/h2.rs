@@ -282,7 +282,7 @@ impl H2Conn {
     }
 }
 
-fn pseudo_order(order: &[String]) -> Result<Vec<u8>> {
+pub(crate) fn pseudo_order(order: &[String]) -> Result<Vec<u8>> {
     let mut out = Vec::new();
     for p in order {
         let c = match p.trim_start_matches(':') {

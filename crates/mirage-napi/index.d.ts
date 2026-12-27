@@ -47,6 +47,12 @@ export interface SessionOptions {
   cookies?: boolean
   /** Only offer http/1.1 via ALPN. */
   http1Only?: boolean
+  /**
+   * HTTP/3 (Chrome and Edge profiles, not through a proxy). Default false.
+   * - true: like browsers, once a server has advertised it (`Alt-Svc`), with fallback to TCP;
+   * - 'force': HTTP/3 only, from the first request, without fallback.
+   */
+  http3?: boolean | 'force'
   /** Send the browser's default navigation headers. Default true. */
   defaultHeaders?: boolean
   /** Headers added to every request (they override the browser defaults). */
@@ -70,7 +76,7 @@ export interface RequestInit {
 export interface FetchInit extends RequestInit, Omit<SessionOptions, 'headers' | 'redirect' | 'timeout' | 'cookies' | 'defaultHeaders'> {}
 
 export interface MirageResponse extends Response {
-  /** "HTTP/2" | "HTTP/1.1" | "HTTP/1.0" */
+  /** "HTTP/3" | "HTTP/2" | "HTTP/1.1" | "HTTP/1.0" */
   readonly httpVersion: string
 }
 

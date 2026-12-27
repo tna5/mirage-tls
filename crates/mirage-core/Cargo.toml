@@ -9,6 +9,7 @@ license.workspace = true
 boring2 = { version = "4.15", features = ["cert-compression"] }
 boring-sys2 = "4.15"
 tokio-boring2 = "4.15"
+quiche = { version = "0.30", features = ["custom-client-dcid"] }
 tokio = { version = "1", features = ["net", "io-util", "rt-multi-thread", "macros", "time", "sync"] }
 fluke-hpack = "0.3"
 httparse = "1"
@@ -26,5 +27,6 @@ cookie_store = "0.21"
 base64 = "0.22"
 rand = "0.9"
 foreign-types = "0.5"
+octets = { version = "0.3", features = ["huffman_hpack"] }
 webpki-root-certs = "1"
 psl = "2"

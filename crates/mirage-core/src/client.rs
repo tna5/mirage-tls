@@ -5,7 +5,8 @@ use crate::conn::MaybeTls;
 use crate::error::{Error, Result};
 use crate::h1::{H1Body, H1Conn};
 use crate::h2::H2Conn;
-use crate::net::{IpFamily, NetOptions};
+use crate::h3::{self, H3Conn, H3Connector};
+use crate::net::{self, IpFamily, NetOptions};
 use crate::profile::Profile;
 use crate::proxy::{self, Proxy};
 use crate::tls::{TlsConnector, TlsOptions};
@@ -22,6 +23,32 @@ use url::Url;
 /// Redirect bodies smaller than this are drained so the connection can be reused.
 const MAX_DRAIN: usize = 64 * 1024;
 
+/// After a failed HTTP/3 connection, the origin is reached over TCP for this long.
+const H3_BROKEN: Duration = Duration::from_secs(300);
+/// In `Auto` mode, fall back to TCP when QUIC takes longer than this to connect.
+const H3_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Http3Mode {
+    #[default]
+    Off,
+    /// Like browsers: once an origin advertises it (`Alt-Svc`), with fallback to TCP.
+    Auto,
+    /// Only HTTP/3 for https URLs, without fallback.
+    Force,
+}
+
+impl Http3Mode {
+    pub fn parse(s: &str) -> Result<Http3Mode> {
+        Ok(match s {
+            "off" => Http3Mode::Off,
+            "auto" => Http3Mode::Auto,
+            "force" => Http3Mode::Force,
+            other => return Err(Error::Profile(format!("invalid http3 mode '{other}' (off | auto | force)"))),
+        })
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ClientOptions {
     pub profile: Profile,
@@ -36,6 +63,8 @@ pub struct ClientOptions {
     pub cookies: bool,
     /// Only offer http/1.1 in ALPN.
     pub http1_only: bool,
+    /// Ignored behind a proxy and for IP address hosts (`Force` is an error there).
+    pub http3: Http3Mode,
     /// Send the profile's default browser headers.
     pub default_headers: bool,
     /// Headers added to every request (override profile defaults).
@@ -63,6 +92,7 @@ impl ClientOptions {
             max_redirects: 20,
             cookies: true,
             http1_only: false,
+            http3: Http3Mode::Off,
             default_headers: true,
             headers: Vec::new(),
             local_address: None,
@@ -151,6 +181,10 @@ impl StreamResponse {
 #[derive(Default)]
 struct Pool {
     h2: HashMap<String, H2Conn>,
+    h3: HashMap<String, H3Conn>,
+    /// Advertised HTTP/3 port and its expiry, per origin.
+    alt_svc: HashMap<String, (u16, Instant)>,
+    h3_broken: HashMap<String, Instant>,
     h1: HashMap<String, Vec<H1Conn<MaybeTls>>>,
     h1_origins: HashSet<String>,
     connect_locks: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
@@ -160,6 +194,7 @@ struct Inner {
     opts: ClientOptions,
     profile: Arc<Profile>,
     tls: TlsConnector,
+    h3: Option<H3Connector>,
     proxy: Option<Proxy>,
     net: NetOptions,
     pool: Mutex<Pool>,
@@ -190,6 +225,14 @@ impl Client {
         };
         let tls = TlsConnector::new(profile.clone(), &tls_opts)?;
         let proxy = opts.proxy.as_deref().map(Proxy::parse).transpose()?;
+        let h3 = match opts.http3 {
+            Http3Mode::Off => None,
+            _ if opts.http1_only || proxy.is_some() => None,
+            _ => H3Connector::new(profile.clone(), &tls_opts)?,
+        };
+        if opts.http3 == Http3Mode::Force && h3.is_none() {
+            return Err(Error::Profile("http3 'force' needs a profile with HTTP/3, no proxy and no http1Only".into()));
+        }
         let net = NetOptions { local_address: opts.local_address, family: opts.ip_family };
         let order = profile
             .header_order()
@@ -208,6 +251,7 @@ impl Client {
                 opts,
                 profile,
                 tls,
+                h3,
                 proxy,
                 net,
                 pool: Mutex::new(Pool::default()),
@@ -273,6 +317,7 @@ impl Client {
     pub fn close(&self) {
         let mut pool = self.inner.pool.lock().unwrap();
         pool.h2.clear();
+        pool.h3.clear();
         pool.h1.clear();
     }
 }
@@ -498,6 +543,17 @@ impl Inner {
 
         for attempt in 0..2 {
             let can_retry = attempt == 0;
+            if let Some(c) = self.checkout_h3(&key, &host, port, https).await? {
+                let ordered = self.order_headers(headers.clone());
+                match c.request(method, &authority, &path, &ordered, body.clone()).await {
+                    Ok((head, b)) => {
+                        self.note_alt_svc(&key, &head);
+                        return Ok((head, Body::h3(b)));
+                    }
+                    Err(Error::Refused(_)) if can_retry => continue,
+                    Err(e) => return Err(e),
+                }
+            }
             let conn = self.checkout(&key, &host, port, https).await?;
             match conn {
                 Conn::H2(c) => {
@@ -506,7 +562,10 @@ impl Inner {
                         .request(method, url.scheme(), &authority, &path, &ordered, body.clone())
                         .await
                     {
-                        Ok((head, b)) => return Ok((head, Body::h2(b))),
+                        Ok((head, b)) => {
+                            self.note_alt_svc(&key, &head);
+                            return Ok((head, Body::h2(b)));
+                        }
                         // REFUSED_STREAM / GOAWAY: the server did not process it.
                         Err(Error::Refused(_)) if can_retry => continue,
                         Err(e) => return Err(e),
@@ -529,6 +588,7 @@ impl Inner {
                         .collect();
                     match c.send(method, &path, &ordered, &body).await {
                         Ok((head, framing, keep)) => {
+                            self.note_alt_svc(&key, &head);
                             // Back to the pool once the body has been fully read.
                             let inner = Arc::downgrade(self);
                             let pool_key = key.clone();
@@ -547,6 +607,82 @@ impl Inner {
             }
         }
         Err(Error::Http("request failed".into()))
+    }
+
+    /// Remember an HTTP/3 alternative advertised by an https origin.
+    fn note_alt_svc(&self, key: &str, head: &ResponseHead) {
+        if self.opts.http3 != Http3Mode::Auto || self.h3.is_none() || !key.starts_with("https:") {
+            return;
+        }
+        let value = head.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("alt-svc"));
+        let mut pool = self.pool.lock().unwrap();
+        match value.and_then(|(_, v)| h3::parse_alt_svc(v)) {
+            Some(Some((port, ma))) => {
+                pool.alt_svc.insert(key.to_string(), (port, Instant::now() + ma.min(Duration::from_secs(30 * 86_400))));
+            }
+            Some(None) => {
+                pool.alt_svc.remove(key);
+            }
+            None => {}
+        }
+    }
+
+    /// An HTTP/3 connection to the origin, or `None` to use TCP.
+    async fn checkout_h3(&self, key: &str, host: &str, port: u16, https: bool) -> Result<Option<H3Conn>> {
+        let Some(connector) = &self.h3 else { return Ok(None) };
+        let force = self.opts.http3 == Http3Mode::Force;
+        if !https || host.parse::<IpAddr>().is_ok() {
+            return if force { Err(Error::H3(format!("{key} cannot be reached over HTTP/3"))) } else { Ok(None) };
+        }
+        let pooled = |pool: &Pool| pool.h3.get(key).filter(|c| !c.is_closed()).cloned();
+        let (port, lock) = {
+            let mut pool = self.pool.lock().unwrap();
+            let port = if force {
+                port
+            } else {
+                let now = Instant::now();
+                if pool.h3_broken.get(key).is_some_and(|until| *until > now) {
+                    return Ok(None);
+                }
+                match pool.alt_svc.get(key) {
+                    Some(&(port, expiry)) if expiry > now => port,
+                    _ => return Ok(None),
+                }
+            };
+            if let Some(c) = pooled(&pool) {
+                return Ok(Some(c));
+            }
+            (port, pool.connect_locks.entry(format!("h3 {key}")).or_default().clone())
+        };
+        let _guard = lock.lock().await;
+        if let Some(c) = pooled(&self.pool.lock().unwrap()) {
+            return Ok(Some(c));
+        }
+
+        let connect = async {
+            let addrs = net::resolve(host, port, &self.net).await?;
+            connector.connect(host, &addrs, self.net.local_address).await
+        };
+        let limit = match (force, self.opts.connect_timeout) {
+            (true, t) => t,
+            (false, t) => Some(t.map_or(H3_CONNECT_TIMEOUT, |t| t.min(H3_CONNECT_TIMEOUT))),
+        };
+        let res = match limit {
+            Some(t) => tokio::time::timeout(t, connect).await.unwrap_or(Err(Error::Timeout)),
+            None => connect.await,
+        };
+        let mut pool = self.pool.lock().unwrap();
+        match res {
+            Ok(c) => {
+                pool.h3.insert(key.to_string(), c.clone());
+                Ok(Some(c))
+            }
+            Err(e) if force => Err(e),
+            Err(_) => {
+                pool.h3_broken.insert(key.to_string(), Instant::now() + H3_BROKEN);
+                Ok(None)
+            }
+        }
     }
 
     async fn checkout(&self, key: &str, host: &str, port: u16, https: bool) -> Result<Conn> {

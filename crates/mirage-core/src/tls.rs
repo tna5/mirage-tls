@@ -1,9 +1,9 @@
 //! BoringSSL connector configured from a [`TlsProfile`].
 
 use crate::error::{Error, Result};
-use crate::profile::{Profile, TlsProfile};
+use crate::profile::{Http3Profile, Profile, TlsProfile};
 use boring2::ssl::{
-    CertCompressionAlgorithm, ExtensionType, SslConnector, SslMethod, SslOptions, SslSession,
+    CertCompressionAlgorithm, ExtensionType, SslConnector, SslContextBuilder, SslMethod, SslOptions, SslSession,
     SslSessionCacheMode, SslVerifyMode, SslVersion,
 };
 use boring2::x509::X509;
@@ -184,6 +184,27 @@ fn alpn_wire(protos: &[String]) -> Vec<u8> {
     out
 }
 
+/// Intermediates listed in the trust_anchors extension of the Chrome profiles
+/// (`additional_certs` of the Chrome Root Store). Servers that support the extension leave
+/// them out of their chain. They are not trusted by themselves: chains still end at a root.
+const INTERMEDIATES: [&[u8]; 15] = [
+    include_bytes!("../certs/ae1.der"),
+    include_bytes!("../certs/e7.der"),
+    include_bytes!("../certs/e8.der"),
+    include_bytes!("../certs/e9.der"),
+    include_bytes!("../certs/r12.der"),
+    include_bytes!("../certs/r13.der"),
+    include_bytes!("../certs/r14.der"),
+    include_bytes!("../certs/we1.der"),
+    include_bytes!("../certs/we2.der"),
+    include_bytes!("../certs/we3.der"),
+    include_bytes!("../certs/we4.der"),
+    include_bytes!("../certs/wr1.der"),
+    include_bytes!("../certs/wr2.der"),
+    include_bytes!("../certs/wr3.der"),
+    include_bytes!("../certs/wr4.der"),
+];
+
 fn root_store_der() -> &'static [Vec<u8>] {
     static ROOTS: OnceLock<Vec<Vec<u8>>> = OnceLock::new();
     ROOTS.get_or_init(|| {
@@ -194,94 +215,117 @@ fn root_store_der() -> &'static [Vec<u8>] {
     })
 }
 
+/// Context for the QUIC handshake of `profile` (TLS 1.3 only, so none of the TLS 1.2 extensions).
+pub fn quic_context(profile: &Profile, h3: &Http3Profile, opts: &TlsOptions) -> Result<SslContextBuilder> {
+    let tls = TlsProfile {
+        min_version: "1.3".into(),
+        max_version: "1.3".into(),
+        sigalgs: h3.sigalgs.clone(),
+        sigalgs_grease: false,
+        alpn: vec!["h3".into()],
+        grease: false,
+        ocsp_stapling: false,
+        signed_cert_timestamps: false,
+        ..profile.tls.clone()
+    };
+    let mut b = SslContextBuilder::new(SslMethod::tls_client())?;
+    configure(&mut b, &tls, &TlsOptions { alpn: None, ..opts.clone() })?;
+    Ok(b)
+}
+
+/// Apply a profile to a context.
+fn configure(b: &mut SslContextBuilder, tls: &TlsProfile, opts: &TlsOptions) -> Result<()> {
+    b.set_min_proto_version(Some(version(&tls.min_version)?))?;
+    b.set_max_proto_version(Some(version(&tls.max_version)?))?;
+    b.set_cipher_list(&tls.ciphers.join(":"))?;
+    b.set_curves_list(&tls.curves.join(":"))?;
+    let (sig_codes, sig_verify, sig_raw) = sigalgs(&tls.sigalgs)?;
+    b.set_sigalgs_list(&sig_verify.join(":"))?;
+    // SAFETY: plain setters on a live SSL_CTX (functions added by vendor/.../mirage.patch).
+    unsafe {
+        let ctx = b.as_ptr();
+        if sig_raw || tls.sigalgs_grease {
+            if boring_sys2::SSL_CTX_mirage_set_advertised_sigalgs(ctx, sig_codes.as_ptr(), sig_codes.len()) != 1 {
+                return Err(Error::Profile("cannot set advertised sigalgs".into()));
+            }
+        }
+        boring_sys2::SSL_CTX_mirage_set_grease_sigalgs(ctx, tls.sigalgs_grease as _);
+        if let Some(ta) = tls.trust_anchors.as_deref().filter(|s| !s.is_empty()) {
+            let data = hex(ta)?;
+            if boring_sys2::SSL_CTX_mirage_set_trust_anchors(ctx, data.as_ptr(), data.len()) != 1 {
+                return Err(Error::Profile("cannot set trust anchors".into()));
+            }
+        }
+    }
+
+    let alpn = opts.alpn.as_ref().unwrap_or(&tls.alpn);
+    if !alpn.is_empty() {
+        b.set_alpn_protos(&alpn_wire(alpn))?;
+    }
+    b.set_grease_enabled(tls.grease);
+    if tls.permute_extensions {
+        b.set_permute_extensions(true);
+    } else if let Some(order) = &tls.extension_order {
+        let idx = order.iter().map(|e| extension_index(e)).collect::<Result<Vec<_>>>()?;
+        b.set_extension_permutation_indices(&idx)?;
+    }
+    if tls.ocsp_stapling {
+        b.enable_ocsp_stapling();
+    }
+    if tls.signed_cert_timestamps {
+        b.enable_signed_cert_timestamps();
+    }
+    for alg in &tls.cert_compression {
+        let alg = match alg.as_str() {
+            "brotli" => CertCompressionAlgorithm::Brotli,
+            "zlib" => CertCompressionAlgorithm::Zlib,
+            "zstd" => CertCompressionAlgorithm::Zstd,
+            other => return Err(Error::Profile(format!("unknown cert compression '{other}'"))),
+        };
+        b.add_cert_compression_alg(alg)?;
+    }
+    if let Some(limit) = tls.record_size_limit {
+        b.set_record_size_limit(limit);
+    }
+    if let Some(dc) = &tls.delegated_credentials {
+        b.set_delegated_credentials(&dc.join(":"))?;
+    }
+    if let Some(limit) = tls.key_shares_limit {
+        b.set_key_shares_limit(limit);
+    }
+    if let Some(aes) = tls.aes_hw_override {
+        b.set_aes_hw_override(aes);
+    }
+    if !tls.session_ticket {
+        b.set_options(SslOptions::NO_TICKET);
+    }
+    // Browsers never offer renegotiation-capable legacy behaviour beyond the RI extension.
+    b.set_options(SslOptions::NO_COMPRESSION);
+
+    if opts.insecure {
+        b.set_verify(SslVerifyMode::NONE);
+    } else {
+        let store = b.cert_store_mut();
+        for der in root_store_der().iter().map(Vec::as_slice).chain(INTERMEDIATES) {
+            if let Ok(cert) = X509::from_der(der) {
+                let _ = store.add_cert(cert);
+            }
+        }
+        if let Some(pem) = &opts.ca_pem {
+            for cert in X509::stack_from_pem(pem)? {
+                let _ = b.cert_store_mut().add_cert(cert);
+            }
+        }
+        b.set_verify(SslVerifyMode::PEER);
+    }
+    Ok(())
+}
+
 impl TlsConnector {
     pub fn new(profile: Arc<Profile>, opts: &TlsOptions) -> Result<Self> {
         let tls: &TlsProfile = &profile.tls;
         let mut b = SslConnector::builder(SslMethod::tls_client())?;
-
-        b.set_min_proto_version(Some(version(&tls.min_version)?))?;
-        b.set_max_proto_version(Some(version(&tls.max_version)?))?;
-        b.set_cipher_list(&tls.ciphers.join(":"))?;
-        b.set_curves_list(&tls.curves.join(":"))?;
-        let (sig_codes, sig_verify, sig_raw) = sigalgs(&tls.sigalgs)?;
-        b.set_sigalgs_list(&sig_verify.join(":"))?;
-        // SAFETY: plain setters on a live SSL_CTX (functions added by vendor/.../mirage.patch).
-        unsafe {
-            let ctx = b.as_ptr();
-            if sig_raw || tls.sigalgs_grease {
-                if boring_sys2::SSL_CTX_mirage_set_advertised_sigalgs(ctx, sig_codes.as_ptr(), sig_codes.len()) != 1 {
-                    return Err(Error::Profile("cannot set advertised sigalgs".into()));
-                }
-            }
-            boring_sys2::SSL_CTX_mirage_set_grease_sigalgs(ctx, tls.sigalgs_grease as _);
-            if let Some(ta) = tls.trust_anchors.as_deref().filter(|s| !s.is_empty()) {
-                let data = hex(ta)?;
-                if boring_sys2::SSL_CTX_mirage_set_trust_anchors(ctx, data.as_ptr(), data.len()) != 1 {
-                    return Err(Error::Profile("cannot set trust anchors".into()));
-                }
-            }
-        }
-
-        let alpn = opts.alpn.as_ref().unwrap_or(&tls.alpn);
-        if !alpn.is_empty() {
-            b.set_alpn_protos(&alpn_wire(alpn))?;
-        }
-        b.set_grease_enabled(tls.grease);
-        if tls.permute_extensions {
-            b.set_permute_extensions(true);
-        } else if let Some(order) = &tls.extension_order {
-            let idx = order.iter().map(|e| extension_index(e)).collect::<Result<Vec<_>>>()?;
-            b.set_extension_permutation_indices(&idx)?;
-        }
-        if tls.ocsp_stapling {
-            b.enable_ocsp_stapling();
-        }
-        if tls.signed_cert_timestamps {
-            b.enable_signed_cert_timestamps();
-        }
-        for alg in &tls.cert_compression {
-            let alg = match alg.as_str() {
-                "brotli" => CertCompressionAlgorithm::Brotli,
-                "zlib" => CertCompressionAlgorithm::Zlib,
-                "zstd" => CertCompressionAlgorithm::Zstd,
-                other => return Err(Error::Profile(format!("unknown cert compression '{other}'"))),
-            };
-            b.add_cert_compression_alg(alg)?;
-        }
-        if let Some(limit) = tls.record_size_limit {
-            b.set_record_size_limit(limit);
-        }
-        if let Some(dc) = &tls.delegated_credentials {
-            b.set_delegated_credentials(&dc.join(":"))?;
-        }
-        if let Some(limit) = tls.key_shares_limit {
-            b.set_key_shares_limit(limit);
-        }
-        if let Some(aes) = tls.aes_hw_override {
-            b.set_aes_hw_override(aes);
-        }
-        if !tls.session_ticket {
-            b.set_options(SslOptions::NO_TICKET);
-        }
-        // Browsers never offer renegotiation-capable legacy behaviour beyond the RI extension.
-        b.set_options(SslOptions::NO_COMPRESSION);
-
-        if opts.insecure {
-            b.set_verify(SslVerifyMode::NONE);
-        } else {
-            let store = b.cert_store_mut();
-            for der in root_store_der() {
-                if let Ok(cert) = X509::from_der(der) {
-                    let _ = store.add_cert(cert);
-                }
-            }
-            if let Some(pem) = &opts.ca_pem {
-                for cert in X509::stack_from_pem(pem)? {
-                    let _ = b.cert_store_mut().add_cert(cert);
-                }
-            }
-            b.set_verify(SslVerifyMode::PEER);
-        }
+        configure(&mut b, tls, opts)?;
 
         let sessions: SessionCache = Arc::new(Mutex::new(HashMap::new()));
         let resumption = tls.resumption && opts.resumption;
@@ -349,5 +393,35 @@ impl TlsConnector {
                 Error::Tls(format!("handshake with {host} failed: {e}{detail}"))
             })?;
         Ok(stream)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Bundled intermediates chain to a bundled root and are not trust anchors themselves.
+    #[test]
+    fn intermediates_need_a_root() {
+        use boring2::stack::Stack;
+        use boring2::x509::store::X509StoreBuilder;
+        use boring2::x509::X509StoreContext;
+        let roots: Vec<X509> = root_store_der().iter().filter_map(|d| X509::from_der(d).ok()).collect();
+        let mut store = X509StoreBuilder::new().unwrap();
+        let certs = INTERMEDIATES.map(|der| X509::from_der(der).unwrap());
+        for c in &certs {
+            let signed = |r: &X509| r.issued(c) == Ok(()) && c.verify(&r.public_key().unwrap()).unwrap();
+            assert!(roots.iter().any(signed), "{:?}", c.subject_name());
+            store.add_cert(c.clone()).unwrap();
+        }
+        let store = store.build();
+        for c in &certs {
+            let mut ctx = X509StoreContext::new().unwrap();
+            let res = ctx.init(&store, c, &Stack::new().unwrap(), |x| {
+                x.verify_cert()?;
+                Ok(x.verify_result())
+            });
+            assert!(res.unwrap().is_err(), "trusted without a root");
+        }
     }
 }

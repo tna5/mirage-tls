@@ -46,7 +46,17 @@ new Session({ profile: { extends: 'chrome_157', http2: { window_update: 12517377
 
 ## Session options
 
-`browser`, `profile`, `proxy` (`http://`, `socks5://`, `socks5h://`, with credentials), `timeout`, `connectTimeout`, `redirect` (`follow` | `manual`), `maxRedirects`, `cookies`, `headers`, `defaultHeaders`, `http1Only`, `insecure`, `ca`.
+`browser`, `profile`, `proxy` (`http://`, `socks5://`, `socks5h://`, with credentials), `timeout`, `connectTimeout`, `redirect` (`follow` | `manual`), `maxRedirects`, `cookies`, `headers`, `defaultHeaders`, `http1Only`, `http3`, `insecure`, `ca`.
+
+### HTTP/3
+
+```js
+const s = new Session({ browser: 'chrome', http3: true })
+```
+
+Off by default; available for the `chrome` and `edge` profiles. With `true`, the session behaves like the browser: the first request uses TCP, and once the server has advertised HTTP/3 (`Alt-Svc`) the next ones use it, with fallback to TCP when QUIC is blocked. `http3: 'force'` uses HTTP/3 from the first request, without fallback. `response.httpVersion` tells which one was used.
+
+Compared with Chrome 159 on macOS, the QUIC ClientHello (JA4), transport parameters, SETTINGS and header order are the same. Known differences: packet numbers start at 0 instead of 1, and Initial packets are 1200 bytes and not split into shuffled CRYPTO / PING / PADDING frames.
 
 ## Build
 
@@ -62,4 +72,4 @@ cargo run -p mirage-core --example fetch -- chrome_157 https://tls.peet.ws/api/a
 
 ## Not yet supported
 
-Streaming response bodies (they are buffered), WebSocket, HTTP/3 / QUIC.
+Streaming response bodies (they are buffered), WebSocket, HTTP/3 through a proxy, 0-RTT.

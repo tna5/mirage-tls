@@ -156,3 +156,33 @@ index 3242769..53ddf94 100644
  int SSL_CTX_set_extension_permutation(SSL_CTX *ctx, const uint8_t *permutation, size_t permutation_len) {
    if (!permutation || permutation_len == 0) {
      return 0;
+diff --git a/src/ssl/handshake_client.cc b/src/ssl/handshake_client.cc
+--- a/src/ssl/handshake_client.cc
++++ b/src/ssl/handshake_client.cc
+@@ -269,7 +269,9 @@
+   //   }
+   // }
+ 
+-  if (hs->min_version < TLS1_3_VERSION && type != ssl_client_hello_inner) {
++  // The configured list also holds the TLS 1.3 ciphers, so it is needed when
++  // TLS 1.3 is the minimum (QUIC). Unsuitable ciphers are skipped below.
++  if (type != ssl_client_hello_inner) {
+     bool any_enabled = false;
+     for (const SSL_CIPHER *cipher : SSL_get_ciphers(ssl)) {
+       // Skip disabled ciphers
+diff --git a/src/ssl/tls13_both.cc b/src/ssl/tls13_both.cc
+--- a/src/ssl/tls13_both.cc
++++ b/src/ssl/tls13_both.cc
+@@ -234,8 +234,11 @@
+     SSLExtension sct(
+         TLSEXT_TYPE_certificate_timestamp,
+         !ssl->server && hs->config->signed_cert_timestamps_enabled);
++    // mirage: sent back when the chain matches a trust anchor of the ClientHello.
++    SSLExtension trust_anchors(
++        0xca34, !ssl->server && ssl->ctx->mirage_trust_anchors_enabled);
+     uint8_t alert = SSL_AD_DECODE_ERROR;
+-    if (!ssl_parse_extensions(&extensions, &alert, {&status_request, &sct},
++    if (!ssl_parse_extensions(&extensions, &alert, {&status_request, &sct, &trust_anchors},
+                               /*ignore_unknown=*/false)) {
+       ssl_send_alert(ssl, SSL3_AL_FATAL, alert);
+       return false;
