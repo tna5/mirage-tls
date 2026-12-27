@@ -106,7 +106,7 @@ pub fn huffman_encode(s: &[u8], out: &mut Vec<u8>) {
     }
 }
 
-fn encode_int(out: &mut Vec<u8>, first: u8, prefix_bits: u8, mut v: usize) {
+pub(crate) fn encode_int(out: &mut Vec<u8>, first: u8, prefix_bits: u8, mut v: usize) {
     let max = (1usize << prefix_bits) - 1;
     if v < max {
         out.push(first | v as u8);
@@ -121,7 +121,7 @@ fn encode_int(out: &mut Vec<u8>, first: u8, prefix_bits: u8, mut v: usize) {
     out.push(v as u8);
 }
 
-fn encode_str(out: &mut Vec<u8>, s: &[u8]) {
+pub(crate) fn encode_str(out: &mut Vec<u8>, s: &[u8]) {
     let h = huffman_encoded_len(s);
     if h < s.len() {
         encode_int(out, 0x80, 7, h);
@@ -134,7 +134,7 @@ fn encode_str(out: &mut Vec<u8>, s: &[u8]) {
 
 /// quiche `CookieToCrumbs`: trim " \t" at both ends, split on ';', drop one space after
 /// each ';'. Empty crumbs are kept.
-fn crumbs(v: &[u8]) -> Vec<&[u8]> {
+pub(crate) fn crumbs(v: &[u8]) -> Vec<&[u8]> {
     let ws = |c: &u8| *c == b' ' || *c == b'\t';
     let v = match (v.iter().position(|c| !ws(c)), v.iter().rposition(|c| !ws(c))) {
         (Some(a), Some(b)) => &v[a..=b],

@@ -1,6 +1,6 @@
 //! Node-API bindings (Node.js and Bun) for mirage-core.
 
-use mirage_core::{Client, ClientOptions, Profile, Request};
+use mirage_core::{Client, ClientOptions, Http3Mode, Profile, Request};
 use napi::bindgen_prelude::*;
 use napi_derive::napi;
 use std::time::Duration;
@@ -61,6 +61,8 @@ pub struct SessionOptions {
     /// Keep a cookie jar (default true).
     pub cookies: Option<bool>,
     pub http1_only: Option<bool>,
+    /// "off" (default) | "auto" | "force"
+    pub http3: Option<String>,
     /// Send the browser's default headers (default true).
     pub default_headers: Option<bool>,
     /// Headers added to every request: [[name, value], ...]
@@ -110,6 +112,7 @@ impl NativeSession {
             max_redirects: None,
             cookies: None,
             http1_only: None,
+            http3: None,
             default_headers: None,
             headers: None,
         });
@@ -130,6 +133,9 @@ impl NativeSession {
         }
         opts.cookies = o.cookies.unwrap_or(true);
         opts.http1_only = o.http1_only.unwrap_or(false);
+        if let Some(mode) = o.http3 {
+            opts.http3 = Http3Mode::parse(&mode).map_err(err)?;
+        }
         opts.default_headers = o.default_headers.unwrap_or(true);
         opts.headers = pairs(o.headers);
         Ok(NativeSession { client: Client::new(opts).map_err(err)? })

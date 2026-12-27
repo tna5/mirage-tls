@@ -77,6 +77,13 @@ function withOs({ browser, os, profile }) {
   return `${browser || 'chrome'}_${os.toLowerCase()}`
 }
 
+function http3Mode(v) {
+  if (v === undefined || v === null || v === false) return 'off'
+  if (v === true) return 'auto'
+  if (v === 'force') return 'force'
+  throw new TypeError(`invalid http3: ${v} (true, false or 'force')`)
+}
+
 class Session {
   /**
    * @param {import('./index').SessionOptions} [options]
@@ -96,6 +103,7 @@ class Session {
       maxRedirects: options.maxRedirects,
       cookies: options.cookies,
       http1Only: options.http1Only,
+      http3: http3Mode(options.http3),
       defaultHeaders: options.defaultHeaders,
       headers: toPairs(options.headers),
     })
@@ -186,7 +194,7 @@ class Session {
 }
 
 const SESSION_KEYS = [
-  'browser', 'os', 'profile', 'proxy', 'insecure', 'ca', 'connectTimeout', 'maxRedirects', 'http1Only',
+  'browser', 'os', 'profile', 'proxy', 'insecure', 'ca', 'connectTimeout', 'maxRedirects', 'http1Only', 'http3',
 ]
 const sessions = new Map()
 

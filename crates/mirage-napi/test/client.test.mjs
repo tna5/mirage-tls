@@ -133,6 +133,16 @@ test('times out', async () => {
   await assert.rejects(fetch(`${base}/slow`, { timeout: 200 }), /ETIMEDOUT/)
 })
 
+test('http3 option', async () => {
+  assert.throws(() => new Session({ http3: 'yes' }), /invalid http3/)
+  assert.throws(() => new Session({ http3: 'force', browser: 'firefox' }), /http3/)
+  assert.throws(() => new Session({ http3: 'force', proxy: 'http://127.0.0.1:1' }), /http3/)
+  // Plain http and IP address hosts never use HTTP/3.
+  const s = new Session({ http3: true })
+  assert.equal((await s.fetch(`${base}/gzip`)).httpVersion, 'HTTP/1.1')
+  await assert.rejects(new Session({ http3: 'force' }).fetch(`${base}/gzip`), /HTTP\/3/)
+})
+
 test('lists the built-in profile families', () => {
   const families = profiles().map(f => f.family)
   for (const f of ['chrome', 'edge', 'firefox', 'safari', 'safari_ios']) assert.ok(families.includes(f), f)

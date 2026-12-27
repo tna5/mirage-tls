@@ -1,0 +1,10 @@
+[package]
+name = "boring-sys"
+description = "Exposes boring-sys2 under the name `boring-sys` (see vendor/boring-shim)"
+version = "4.19.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+boring-sys2 = "4.15"

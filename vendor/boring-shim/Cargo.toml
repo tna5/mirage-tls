@@ -1,0 +1,10 @@
+[package]
+name = "boring"
+description = "Exposes boring2 under the name `boring`, so that quiche shares our patched BoringSSL"
+version = "4.19.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[dependencies]
+boring2 = "4.15"

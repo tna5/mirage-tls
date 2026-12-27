@@ -4,6 +4,7 @@
 use crate::error::{Error, Result};
 use crate::h1::H1Body;
 use crate::h2::H2Body;
+use crate::h3::H3Body;
 use bytes::Bytes;
 use std::io::Write;
 use tokio::time::Instant;
@@ -24,6 +25,7 @@ enum Source {
     Full(Bytes),
     H1(H1Body),
     H2(H2Body),
+    H3(H3Body),
 }
 
 impl Body {
@@ -41,6 +43,10 @@ impl Body {
 
     pub(crate) fn h2(b: H2Body) -> Body {
         Body { src: Source::H2(b), decoder: None, deadline: None, done: false }
+    }
+
+    pub(crate) fn h3(b: H3Body) -> Body {
+        Body { src: Source::H3(b), decoder: None, deadline: None, done: false }
     }
 
     /// Decode the given Content-Encoding while streaming (unknown encodings pass through).
@@ -122,6 +128,7 @@ impl Body {
             }
             Source::H1(b) => b.chunk().await,
             Source::H2(b) => b.chunk().await,
+            Source::H3(b) => b.chunk().await,
         }
     }
 }
